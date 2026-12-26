@@ -574,7 +574,6 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon-512.png">
-<script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
 
@@ -843,11 +842,10 @@
     <div id="salute-metrics-grid" class="grid-2"></div>
 
     <div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 10px;gap:6px;flex-wrap:wrap;">
-      <h3 style="font-size:16px;font-weight:800;margin:0;">Dispositivi Sincronizzati</h3>
+      <h3 style="font-size:16px;font-weight:800;margin:0;">Dati Fitbit &amp; Dispositivi</h3>
       <div style="display:flex;gap:6px;">
-        <button class="btn-pill" style="padding:6px 10px;font-size:11px;" onclick="showHealthDiag()">Diagnostica</button>
-        <button class="btn-pill" style="padding:6px 10px;font-size:11px;" onclick="importHealthJson()">JSON</button>
-        <button class="btn-pill" style="padding:6px 12px;font-size:11.5px;" onclick="syncNow()">↻ Sincronizza</button>
+        <button class="btn-pill" style="padding:6px 12px;font-size:11.5px;background:#0B57D0;color:#FFF;" onclick="openFitbitUpdate()">✎ Aggiorna dati</button>
+        <button class="btn-pill" style="padding:6px 12px;font-size:11.5px;" onclick="syncNow()">↻ Sync</button>
       </div>
     </div>
     <div id="salute-sync-box"></div>
@@ -1125,6 +1123,51 @@
       <button class="btn-secondary" onclick="addSteps(1500);closeOverlay('overlay-log');">+ 1.500 Passi Camminata</button>
       <button class="btn-secondary" onclick="closeOverlay('overlay-log');openNewRem();">Crea Nuovo Promemoria</button>
       <button class="btn-primary" onclick="closeOverlay('overlay-log');openCalendar();">Aggiungi Evento in Calendario</button>
+    </div>
+  </div>
+</div>
+
+<!-- OVERLAY: AGGIORNA DATI FITBIT -->
+<div id="overlay-fitbit" class="overlay" style="z-index:96;">
+  <div class="sheet" style="height:auto;margin-top:auto;border-radius:26px 26px 0 0;">
+    <div class="sheet-hdr" style="border-radius:26px 26px 0 0;">
+      <h2 style="font-size:16px;font-weight:800;margin:0;">Aggiorna dati da Fitbit</h2>
+      <button class="icon-btn" onclick="closeOverlay('overlay-fitbit')">✕</button>
+    </div>
+    <div style="padding:16px;">
+      <form onsubmit="event.preventDefault();saveFitbitUpdate();" style="display:grid;gap:10px;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <div>
+            <label style="font-size:11px;font-weight:700;color:#64748B;display:block;margin-bottom:4px;">Passi settimanali</label>
+            <input id="fb-steps" type="number" class="form-inp" placeholder="Es. 52000" required>
+          </div>
+          <div>
+            <label style="font-size:11px;font-weight:700;color:#64748B;display:block;margin-bottom:4px;">Calorie bruciate (kcal)</label>
+            <input id="fb-kcal" type="number" class="form-inp" placeholder="Es. 2250" required>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <div>
+            <label style="font-size:11px;font-weight:700;color:#64748B;display:block;margin-bottom:4px;">Sonno (ore)</label>
+            <input id="fb-sleep-h" type="number" min="0" max="16" class="form-inp" placeholder="7" required>
+          </div>
+          <div>
+            <label style="font-size:11px;font-weight:700;color:#64748B;display:block;margin-bottom:4px;">Sonno (minuti)</label>
+            <input id="fb-sleep-m" type="number" min="0" max="59" class="form-inp" placeholder="20" required>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <div>
+            <label style="font-size:11px;font-weight:700;color:#64748B;display:block;margin-bottom:4px;">Battito a riposo (RHR)</label>
+            <input id="fb-rhr" type="number" min="35" max="110" class="form-inp" placeholder="62" required>
+          </div>
+          <div>
+            <label style="font-size:11px;font-weight:700;color:#64748B;display:block;margin-bottom:4px;">HRV Notturna (ms)</label>
+            <input id="fb-hrv" type="number" min="10" max="150" class="form-inp" placeholder="54" required>
+          </div>
+        </div>
+        <button type="submit" class="btn-primary" style="margin-top:4px;">Salva e ricalcola tutto</button>
+      </form>
     </div>
   </div>
 </div>
@@ -1478,22 +1521,19 @@
         </svg>
       </div>`).join('');
 
-    const gConnected = !!localStorage.getItem('ironpulse_google_token');
     document.getElementById('salute-sync-box').innerHTML = state.syncDevices.map(d => {
       const isFitbit = d.id === 'fitbit';
-      const statusBadge = isFitbit
-        ? (gConnected
-            ? `<button class="pill pill-green" style="border:none;cursor:pointer;" onclick="disconnectGoogleHealth()">● Connesso</button>`
-            : `<button class="btn-pill" style="padding:6px 12px;font-size:11.5px;" onclick="connectGoogleHealth()">Connetti</button>`)
-        : `<span class="pill pill-green">● Connesso</span>`;
+      const actionBadge = isFitbit
+        ? `<button class="btn-pill" style="padding:6px 12px;font-size:11.5px;" onclick="openFitbitUpdate()">Aggiorna</button>`
+        : `<span class="pill pill-green">● Attivo</span>`;
       return `
       <div class="card" style="padding:14px;margin-bottom:10px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
           <div style="min-width:0;">
-            <div style="font-size:14.5px;font-weight:800;">${isFitbit ? 'Google Health / Fitbit' : d.name}</div>
-            <div style="font-size:11.5px;color:#64748B;">${isFitbit ? (gConnected ? 'Account Google collegato' : 'Tocca Connetti per sincronizzare') : d.sub} • Sync ${d.lastSync}</div>
+            <div style="font-size:14.5px;font-weight:800;">${isFitbit ? 'Fitbit' : d.name}</div>
+            <div style="font-size:11.5px;color:#64748B;">${isFitbit ? 'Aggiornamento rapido o via Coach AI' : d.sub} • Sync ${d.lastSync}</div>
           </div>
-          ${statusBadge}
+          ${actionBadge}
         </div>
       </div>`;
     }).join('');
@@ -1745,6 +1785,49 @@
 
   async function processAssistantQuery(q) {
     const low = q.toLowerCase();
+
+    // Aggiornamento rapido dati Fitbit via voce o chat
+    if (low.includes('aggiorna dati') || low.includes('aggiorna fitbit') || (/(passi|sonno|rhr|hrv|battito|kcal|calorie)/.test(low) && /\d/.test(low) && (low.includes('aggiorna') || low.includes('imposta') || low.includes('ho dormito') || low.includes('ho fatto')))) {
+      const updates = [];
+      const stepsM = low.match(/(\d[\d.]*)\s*passi/);
+      if (stepsM) {
+        const val = parseInt(stepsM[1].replace(/\./g, ''), 10);
+        if (!isNaN(val)) { state.weeklySteps = val; updates.push(`Passi: <strong>${val.toLocaleString('it-IT')}</strong>`); }
+      }
+      const sleepM = low.match(/(?:sonno|dormito)[^\d]*(\d{1,2})\s*(?:h|ore|ora)(?:\s*(\d{1,2})\s*(?:m|min)?)?/);
+      if (sleepM) {
+        const h = parseInt(sleepM[1], 10) || 0;
+        const m = parseInt(sleepM[2], 10) || 0;
+        state.bio.sleepMin = h * 60 + m;
+        updates.push(`Sonno: <strong>${h}h ${m}m</strong>`);
+      }
+      const rhrM = low.match(/(?:rhr|battito a riposo|riposo)[^\d]*(\d{2,3})/);
+      if (rhrM) {
+        const val = parseInt(rhrM[1], 10);
+        state.bio.rhr = val; updates.push(`RHR: <strong>${val} bpm</strong>`);
+      }
+      const hrvM = low.match(/hrv[^\d]*(\d{2,3})/);
+      if (hrvM) {
+        const val = parseInt(hrvM[1], 10);
+        state.bio.hrv = val; updates.push(`HRV: <strong>${val} ms</strong>`);
+      }
+      const kcalM = low.match(/(\d{3,4})\s*(?:kcal|calorie)/);
+      if (kcalM) {
+        const val = parseInt(kcalM[1], 10);
+        state.bio.burned = val; updates.push(`Calorie: <strong>${val} kcal</strong>`);
+      }
+      if (updates.length) {
+        state.lastSync = nowHHMM();
+        state.syncDevices.forEach(d => d.lastSync = state.lastSync);
+        saveState(); renderAll();
+        const hs = calcHealthspan();
+        return {
+          html: `Dati aggiornati con successo!<ul>${updates.map(u => `<li>${u}</li>`).join('')}</ul>Nuova Età Biologica: <strong>${hs.bioAge} anni</strong>.`,
+          speech: `Fatto! Ho aggiornato i tuoi dati Fitbit. La tua età biologica ora è ${hs.bioAge} anni.`,
+          card: ''
+        };
+      }
+    }
     const wantsCreate = low.includes('crea') || low.includes('fammi') || low.includes('genera') || low.includes('nuova');
     const wantsWorkout = low.includes('scheda') || low.includes('allenament') || low.includes('petto') || low.includes('gamb');
     const wantsDiet = low.includes('dieta') || low.includes('alimenta') || low.includes('kcal');
@@ -1969,6 +2052,32 @@
   window.openHealthspan = () => document.getElementById('overlay-hs').classList.add('open');
   window.openQuickLog = () => document.getElementById('overlay-log').classList.add('open');
   window.openNewRem = () => document.getElementById('overlay-rem').classList.add('open');
+  window.openFitbitUpdate = () => {
+    document.getElementById('fb-steps').value = state.weeklySteps;
+    document.getElementById('fb-kcal').value = state.bio.burned;
+    document.getElementById('fb-sleep-h').value = Math.floor(state.bio.sleepMin / 60);
+    document.getElementById('fb-sleep-m').value = state.bio.sleepMin % 60;
+    document.getElementById('fb-rhr').value = state.bio.rhr;
+    document.getElementById('fb-hrv').value = state.bio.hrv;
+    document.getElementById('overlay-fitbit').classList.add('open');
+  };
+  window.saveFitbitUpdate = () => {
+    const steps = parseInt(document.getElementById('fb-steps').value, 10);
+    const kcal = parseInt(document.getElementById('fb-kcal').value, 10);
+    const sh = parseInt(document.getElementById('fb-sleep-h').value, 10) || 0;
+    const sm = parseInt(document.getElementById('fb-sleep-m').value, 10) || 0;
+    const rhr = parseInt(document.getElementById('fb-rhr').value, 10);
+    const hrv = parseInt(document.getElementById('fb-hrv').value, 10);
+    if (!isNaN(steps)) state.weeklySteps = steps;
+    if (!isNaN(kcal)) state.bio.burned = kcal;
+    state.bio.sleepMin = sh * 60 + sm;
+    if (!isNaN(rhr)) state.bio.rhr = rhr;
+    if (!isNaN(hrv)) state.bio.hrv = hrv;
+    state.lastSync = nowHHMM();
+    state.syncDevices.forEach(d => d.lastSync = state.lastSync);
+    saveState(); renderAll(); closeOverlay('overlay-fitbit');
+    showToast('Dati Fitbit salvati e ricalcolati!', true);
+  };
   window.addSteps = n => { state.weeklySteps += n; saveState(); renderAll(); showToast(`+${n} passi aggiunti!`, true); };
   window.updateBio = (k, v) => { state.bio[k] = parseFloat(v); saveState(); renderAll(); };
   window.toggleRem = id => { const r = state.reminders.find(x => x.id === id); if (r) { r.done = !r.done; saveState(); renderAll(); } };
@@ -1991,11 +2100,7 @@
       state.syncDevices.forEach(d => d.lastSync = state.lastSync);
       saveState(); renderAll();
       ptr.classList.remove('syncing'); ptr.style.height = '0';
-      if (typeof syncHealthData === 'function' && localStorage.getItem('ironpulse_google_token')) {
-        syncHealthData();
-      } else {
-        showToast('Sync completato! Collega Google/Fitbit in Salute per dati reali.', true);
-      }
+      showToast('Dati aggiornati!', true);
     }, 800);
   };
   window.openPlan = openPlan;
@@ -2028,8 +2133,15 @@
   window.finishWorkout = () => {
     clearInterval(activeSwTimer); stopRest();
     const p = state.plans.find(x => x.id === curPlanId);
-    if (p) { p.done = true; state.weeklyKcal += 380; state.lastSessKcal = 380; state.weeklyVolume += 2400; }
-    saveState(); renderAll(); closeOverlay('overlay-active'); showToast('Allenamento completato e salvato!', true);
+    if (p) {
+      p.done = true;
+      state.weeklyKcal += 380;
+      state.lastSessKcal = 380;
+      state.weeklyVolume += 2400;
+      state.bio.burned += 380;
+      state.lastSync = nowHHMM();
+    }
+    saveState(); renderAll(); closeOverlay('overlay-active'); showToast('Allenamento completato (+380 kcal su Salute)!', true);
   };
   window.updActSet = (ei, si, k, v) => { const p = state.plans.find(x => x.id === curPlanId); if (p) { p.exercises[ei].sets[si][k] = parseFloat(v) || 0; saveState(); } };
   window.toggleActSet = (ei, si) => {
@@ -2235,223 +2347,10 @@
 </script>
 <script>
   if ('serviceWorker' in navigator) {
-  
-  window.showHealthDiag = function() {
-    const d = window.ironpulseHealthDiag || {};
-    const lines = (d.endpoints || []).map(e => `${e.status} — ${e.url}`).join('\n');
-    alert(`Ultimo tentativo: ${d.lastAttempt || 'mai'}\n\n${lines || 'Nessun dettaglio disponibile'}`);
-  };
-
-  window.importHealthJson = function() {
-    const sample = prompt('Incolla JSON (es. {"steps":8200,"sleepMinutes":450,"restingHeartRate":60,"hrv":62,"calories":2300}):');
-    if (!sample) return;
-    try {
-      const obj = JSON.parse(sample);
-      const mapped = {};
-      extractMetricsFromJson(obj, mapped);
-      if (applyHealthPayloadToStorage(mapped)) {
-        if (typeof renderAll === 'function') renderAll();
-        const t = document.getElementById('toast');
-        if (t) { t.textContent = 'Dati Health importati!'; t.className = 'show ok'; setTimeout(() => t.className = '', 2800); }
-      } else {
-        alert('JSON valido ma nessun campo riconosciuto (steps, sleepMinutes, restingHeartRate, heartRate, hrv, calories).');
-      }
-    } catch (e) {
-      alert('JSON non valido.');
-    }
-  };
-
-  window.addEventListener('load', () => {
+    window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     });
   }
-</script>
-<script>
-  const GOOGLE_CLIENT_ID = "332085090650-27oemk1ko8ku0bjrurlo2qp6snit1v17.apps.googleusercontent.com";
-  const HEALTH_SCOPES = [
-    "openid",
-    "email",
-    "profile",
-    "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
-    "https://www.googleapis.com/auth/googlehealth.sleep.readonly",
-    "https://www.googleapis.com/auth/googlehealth.profile.readonly",
-    "https://www.googleapis.com/auth/googlehealth.settings.readonly"
-  ].join(" ");
-
-  let tokenClient = null;
-  let googleAccessToken = localStorage.getItem('ironpulse_google_token') || null;
-
-  function initGoogleHealthAuth() {
-    if (!window.google || !google.accounts || !google.accounts.oauth2) return;
-    tokenClient = google.accounts.oauth2.initTokenClient({
-      client_id: GOOGLE_CLIENT_ID,
-      scope: HEALTH_SCOPES,
-      callback: (response) => {
-        if (response && response.access_token) {
-          googleAccessToken = response.access_token;
-          localStorage.setItem('ironpulse_google_token', googleAccessToken);
-          syncHealthData();
-        }
-      }
-    });
-  }
-
-  window.connectGoogleHealth = function() {
-    if (!tokenClient) initGoogleHealthAuth();
-    if (tokenClient) {
-      tokenClient.requestAccessToken({ prompt: 'consent' });
-    } else {
-      alert("Libreria Google in caricamento, riprova tra un secondo.");
-    }
-  };
-
-  window.disconnectGoogleHealth = function() {
-    localStorage.removeItem('ironpulse_google_token');
-    googleAccessToken = null;
-    if (typeof renderAll === 'function') renderAll();
-    const t = document.getElementById('toast');
-    if (t) { t.textContent = 'Google / Fitbit disconnesso'; t.className = 'show'; setTimeout(() => t.className = '', 2400); }
-  };
-
-  const GOOGLE_HEALTH_ENDPOINTS = {
-    candidates: [
-      'https://googlehealth.googleapis.com/v1/users/me/activity',
-      'https://googlehealth.googleapis.com/v1/users/me/sleep',
-      'https://googlehealth.googleapis.com/v1/users/me/heartRate',
-      'https://www.googleapis.com/fitness/v1/users/me/dataset:aggregate'
-    ],
-    fitbitFallback: {
-      stepsToday: 'https://api.fitbit.com/1/user/-/activities/steps/date/today/7d.json',
-      sleepToday: 'https://api.fitbit.com/1.2/user/-/sleep/date/today.json',
-      hrToday: 'https://api.fitbit.com/1/user/-/activities/heart/date/today/1d.json'
-    }
-  };
-
-  window.ironpulseHealthDiag = JSON.parse(localStorage.getItem('ironpulse_health_diag') || '{"lastAttempt":null,"endpoints":[]}');
-
-  function extractMetricsFromJson(json, target) {
-    if (!json || typeof json !== 'object') return;
-    if (typeof json.weeklySteps === 'number') target.weeklySteps = json.weeklySteps;
-    if (typeof json.steps === 'number') target.weeklySteps = json.steps;
-    if (typeof json.calories === 'number') target.burnedKcal = json.calories;
-    if (typeof json.sleepMinutes === 'number') target.sleepMin = json.sleepMinutes;
-    if (typeof json.restingHeartRate === 'number') target.rhr = json.restingHeartRate;
-    if (typeof json.heartRate === 'number') target.hr = json.heartRate;
-    if (typeof json.hrv === 'number') target.hrv = json.hrv;
-
-    // Fitbit Web API shapes
-    if (Array.isArray(json['activities-steps'])) {
-      const sum = json['activities-steps'].reduce((acc, row) => acc + (parseInt(row.value, 10) || 0), 0);
-      if (sum > 0) target.weeklySteps = sum;
-    }
-    if (json.summary && typeof json.summary.totalMinutesAsleep === 'number') {
-      target.sleepMin = json.summary.totalMinutesAsleep;
-    }
-    if (Array.isArray(json['activities-heart']) && json['activities-heart'][0] && json['activities-heart'][0].value) {
-      const v = json['activities-heart'][0].value;
-      if (typeof v.restingHeartRate === 'number') target.rhr = v.restingHeartRate;
-    }
-  }
-
-  function applyHealthPayloadToStorage(payload) {
-    if (!payload || typeof payload !== 'object') return false;
-    let updated = false;
-    try {
-      const raw = localStorage.getItem('ironpulse_v10_clean');
-      if (!raw) return false;
-      const st = JSON.parse(raw);
-
-      if (typeof payload.weeklySteps === 'number') { st.weeklySteps = payload.weeklySteps; updated = true; }
-      if (typeof payload.burnedKcal === 'number') { st.bio.burned = payload.burnedKcal; updated = true; }
-      if (typeof payload.sleepMin === 'number') { st.bio.sleepMin = payload.sleepMin; updated = true; }
-      if (typeof payload.hr === 'number') { st.bio.hr = payload.hr; updated = true; }
-      if (typeof payload.rhr === 'number') { st.bio.rhr = payload.rhr; updated = true; }
-      if (typeof payload.hrv === 'number') { st.bio.hrv = payload.hrv; updated = true; }
-
-      if (updated) {
-        st.lastSync = new Date().toTimeString().slice(0, 5);
-        if (Array.isArray(st.syncDevices)) {
-          st.syncDevices.forEach(d => { d.lastSync = st.lastSync; });
-        }
-        localStorage.setItem('ironpulse_v10_clean', JSON.stringify(st));
-      }
-    } catch (e) {
-      console.warn('Errore salvataggio dati Health:', e);
-    }
-    return updated;
-  }
-
-  window.syncHealthData = async function() {
-    if (!googleAccessToken) return;
-    const t = document.getElementById('toast');
-    const notify = (msg, ok) => {
-      if (!t) return;
-      t.textContent = msg;
-      t.className = ok ? 'show ok' : 'show';
-      clearTimeout(window._tTimer);
-      window._tTimer = setTimeout(() => { t.className = ''; }, 3200);
-    };
-
-    try {
-      const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-        headers: { Authorization: 'Bearer ' + googleAccessToken }
-      });
-      if (userRes.status === 401) {
-        localStorage.removeItem('ironpulse_google_token');
-        googleAccessToken = null;
-        if (typeof renderAll === 'function') renderAll();
-        notify('Sessione Google scaduta: tocca Connetti', false);
-        return;
-      }
-
-      const headers = { Authorization: 'Bearer ' + googleAccessToken };
-      const urls = [
-        ...GOOGLE_HEALTH_ENDPOINTS.candidates,
-        GOOGLE_HEALTH_ENDPOINTS.fitbitFallback.stepsToday,
-        GOOGLE_HEALTH_ENDPOINTS.fitbitFallback.sleepToday,
-        GOOGLE_HEALTH_ENDPOINTS.fitbitFallback.hrToday
-      ];
-      const results = await Promise.allSettled(urls.map(u => fetch(u, { headers })));
-
-      const parsed = {};
-      const diagEntries = [];
-      let anyOk = false;
-
-      for (let i = 0; i < results.length; i++) {
-        const r = results[i];
-        const url = urls[i];
-        if (r.status === 'fulfilled') {
-          diagEntries.push({ url, status: r.value.status });
-          if (r.value.ok) {
-            anyOk = true;
-            const json = await r.value.json().catch(() => null);
-            extractMetricsFromJson(json, parsed);
-          }
-        } else {
-          diagEntries.push({ url, status: 'network_error' });
-        }
-      }
-
-      window.ironpulseHealthDiag = { lastAttempt: new Date().toISOString(), endpoints: diagEntries };
-      localStorage.setItem('ironpulse_health_diag', JSON.stringify(window.ironpulseHealthDiag));
-
-      if (anyOk && applyHealthPayloadToStorage(parsed)) {
-        if (typeof renderAll === 'function') renderAll();
-        notify('Dati Google Health / Fitbit aggiornati!', true);
-      } else {
-        localStorage.setItem('ironpulse_health_last_token_check', String(Date.now()));
-        if (typeof renderAll === 'function') renderAll();
-        notify('Token OK, ma nessun endpoint Health ha restituito dati (404/CORS): tocca Diagnostica', false);
-      }
-    } catch (e) {
-      console.warn('Sync Google Health:', e);
-      notify('Errore di rete durante la sync Health', false);
-    }
-  };
-
-  window.addEventListener('load', () => {
-    setTimeout(initGoogleHealthAuth, 500);
-  });
 </script>
 </body>
 </html>
