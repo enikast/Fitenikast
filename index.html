@@ -2283,23 +2283,101 @@
     if (t) { t.textContent = 'Google / Fitbit disconnesso'; t.className = 'show'; setTimeout(() => t.className = '', 2400); }
   };
 
+  const GOOGLE_HEALTH_ENDPOINTS = {
+    // Segnaposto da allineare all'URL REST ufficiale della Google Health API quando disponibile
+    activity: 'https://googlehealth.googleapis.com/v1/users/me/activity',
+    sleep: 'https://googlehealth.googleapis.com/v1/users/me/sleep',
+    heartRate: 'https://googlehealth.googleapis.com/v1/users/me/heartRate'
+  };
+
+  function applyHealthPayloadToStorage(payload) {
+    if (!payload || typeof payload !== 'object') return false;
+    let updated = false;
+    try {
+      const raw = localStorage.getItem('ironpulse_v10_clean');
+      if (!raw) return false;
+      const st = JSON.parse(raw);
+
+      if (typeof payload.weeklySteps === 'number') { st.weeklySteps = payload.weeklySteps; updated = true; }
+      if (typeof payload.burnedKcal === 'number') { st.bio.burned = payload.burnedKcal; updated = true; }
+      if (typeof payload.sleepMin === 'number') { st.bio.sleepMin = payload.sleepMin; updated = true; }
+      if (typeof payload.hr === 'number') { st.bio.hr = payload.hr; updated = true; }
+      if (typeof payload.rhr === 'number') { st.bio.rhr = payload.rhr; updated = true; }
+      if (typeof payload.hrv === 'number') { st.bio.hrv = payload.hrv; updated = true; }
+
+      if (updated) {
+        st.lastSync = new Date().toTimeString().slice(0, 5);
+        if (Array.isArray(st.syncDevices)) {
+          st.syncDevices.forEach(d => { d.lastSync = st.lastSync; });
+        }
+        localStorage.setItem('ironpulse_v10_clean', JSON.stringify(st));
+      }
+    } catch (e) {
+      console.warn('Errore salvataggio dati Health:', e);
+    }
+    return updated;
+  }
+
   window.syncHealthData = async function() {
     if (!googleAccessToken) return;
+    const t = document.getElementById('toast');
+    const notify = (msg, ok) => {
+      if (!t) return;
+      t.textContent = msg;
+      t.className = ok ? 'show ok' : 'show';
+      clearTimeout(window._tTimer);
+      window._tTimer = setTimeout(() => { t.className = ''; }, 3200);
+    };
+
     try {
-      const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
         headers: { Authorization: 'Bearer ' + googleAccessToken }
       });
-      if (res.status === 401) {
+      if (userRes.status === 401) {
         localStorage.removeItem('ironpulse_google_token');
         googleAccessToken = null;
         if (typeof renderAll === 'function') renderAll();
+        notify('Sessione Google scaduta: tocca Connetti', false);
         return;
       }
-      if (typeof renderAll === 'function') renderAll();
-      const t = document.getElementById('toast');
-      if (t) { t.textContent = 'Google Health / Fitbit sincronizzato!'; t.className = 'show ok'; setTimeout(() => t.className = '', 2400); }
+
+      const headers = { Authorization: 'Bearer ' + googleAccessToken };
+      const results = await Promise.allSettled([
+        fetch(GOOGLE_HEALTH_ENDPOINTS.activity, { headers }),
+        fetch(GOOGLE_HEALTH_ENDPOINTS.sleep, { headers }),
+        fetch(GOOGLE_HEALTH_ENDPOINTS.heartRate, { headers })
+      ]);
+
+      const parsed = {};
+      let anyOk = false;
+
+      for (const r of results) {
+        if (r.status === 'fulfilled' && r.value.ok) {
+          anyOk = true;
+          const json = await r.value.json().catch(() => null);
+          if (json) {
+            if (typeof json.weeklySteps === 'number') parsed.weeklySteps = json.weeklySteps;
+            if (typeof json.steps === 'number') parsed.weeklySteps = json.steps;
+            if (typeof json.calories === 'number') parsed.burnedKcal = json.calories;
+            if (typeof json.sleepMinutes === 'number') parsed.sleepMin = json.sleepMinutes;
+            if (typeof json.restingHeartRate === 'number') parsed.rhr = json.restingHeartRate;
+            if (typeof json.heartRate === 'number') parsed.hr = json.heartRate;
+            if (typeof json.hrv === 'number') parsed.hrv = json.hrv;
+          }
+        }
+      }
+
+      if (anyOk && applyHealthPayloadToStorage(parsed)) {
+        if (typeof renderAll === 'function') renderAll();
+        notify('Dati Google Health / Fitbit aggiornati!', true);
+      } else {
+        localStorage.setItem('ironpulse_health_last_token_check', String(Date.now()));
+        if (typeof renderAll === 'function') renderAll();
+        notify('Token OK, ma endpoint Health non ancora attivo: dati locali mantenuti', false);
+      }
     } catch (e) {
       console.warn('Sync Google Health:', e);
+      notify('Errore di rete durante la sync Health', false);
     }
   };
 
