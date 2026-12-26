@@ -842,9 +842,13 @@
     <span class="sec-label">Metriche Principali (10 Indicatori)</span>
     <div id="salute-metrics-grid" class="grid-2"></div>
 
-    <div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 10px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin:6px 0 10px;gap:6px;flex-wrap:wrap;">
       <h3 style="font-size:16px;font-weight:800;margin:0;">Dispositivi Sincronizzati</h3>
-      <button class="btn-pill" style="padding:6px 12px;font-size:11.5px;" onclick="syncNow()">↻ Sincronizza</button>
+      <div style="display:flex;gap:6px;">
+        <button class="btn-pill" style="padding:6px 10px;font-size:11px;" onclick="showHealthDiag()">Diagnostica</button>
+        <button class="btn-pill" style="padding:6px 10px;font-size:11px;" onclick="importHealthJson()">JSON</button>
+        <button class="btn-pill" style="padding:6px 12px;font-size:11.5px;" onclick="syncNow()">↻ Sincronizza</button>
+      </div>
     </div>
     <div id="salute-sync-box"></div>
   </section>
@@ -2231,7 +2235,33 @@
 </script>
 <script>
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
+  
+  window.showHealthDiag = function() {
+    const d = window.ironpulseHealthDiag || {};
+    const lines = (d.endpoints || []).map(e => `${e.status} — ${e.url}`).join('\n');
+    alert(`Ultimo tentativo: ${d.lastAttempt || 'mai'}\n\n${lines || 'Nessun dettaglio disponibile'}`);
+  };
+
+  window.importHealthJson = function() {
+    const sample = prompt('Incolla JSON (es. {"steps":8200,"sleepMinutes":450,"restingHeartRate":60,"hrv":62,"calories":2300}):');
+    if (!sample) return;
+    try {
+      const obj = JSON.parse(sample);
+      const mapped = {};
+      extractMetricsFromJson(obj, mapped);
+      if (applyHealthPayloadToStorage(mapped)) {
+        if (typeof renderAll === 'function') renderAll();
+        const t = document.getElementById('toast');
+        if (t) { t.textContent = 'Dati Health importati!'; t.className = 'show ok'; setTimeout(() => t.className = '', 2800); }
+      } else {
+        alert('JSON valido ma nessun campo riconosciuto (steps, sleepMinutes, restingHeartRate, heartRate, hrv, calories).');
+      }
+    } catch (e) {
+      alert('JSON non valido.');
+    }
+  };
+
+  window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     });
   }
@@ -2284,11 +2314,44 @@
   };
 
   const GOOGLE_HEALTH_ENDPOINTS = {
-    // Segnaposto da allineare all'URL REST ufficiale della Google Health API quando disponibile
-    activity: 'https://googlehealth.googleapis.com/v1/users/me/activity',
-    sleep: 'https://googlehealth.googleapis.com/v1/users/me/sleep',
-    heartRate: 'https://googlehealth.googleapis.com/v1/users/me/heartRate'
+    candidates: [
+      'https://googlehealth.googleapis.com/v1/users/me/activity',
+      'https://googlehealth.googleapis.com/v1/users/me/sleep',
+      'https://googlehealth.googleapis.com/v1/users/me/heartRate',
+      'https://www.googleapis.com/fitness/v1/users/me/dataset:aggregate'
+    ],
+    fitbitFallback: {
+      stepsToday: 'https://api.fitbit.com/1/user/-/activities/steps/date/today/7d.json',
+      sleepToday: 'https://api.fitbit.com/1.2/user/-/sleep/date/today.json',
+      hrToday: 'https://api.fitbit.com/1/user/-/activities/heart/date/today/1d.json'
+    }
   };
+
+  window.ironpulseHealthDiag = JSON.parse(localStorage.getItem('ironpulse_health_diag') || '{"lastAttempt":null,"endpoints":[]}');
+
+  function extractMetricsFromJson(json, target) {
+    if (!json || typeof json !== 'object') return;
+    if (typeof json.weeklySteps === 'number') target.weeklySteps = json.weeklySteps;
+    if (typeof json.steps === 'number') target.weeklySteps = json.steps;
+    if (typeof json.calories === 'number') target.burnedKcal = json.calories;
+    if (typeof json.sleepMinutes === 'number') target.sleepMin = json.sleepMinutes;
+    if (typeof json.restingHeartRate === 'number') target.rhr = json.restingHeartRate;
+    if (typeof json.heartRate === 'number') target.hr = json.heartRate;
+    if (typeof json.hrv === 'number') target.hrv = json.hrv;
+
+    // Fitbit Web API shapes
+    if (Array.isArray(json['activities-steps'])) {
+      const sum = json['activities-steps'].reduce((acc, row) => acc + (parseInt(row.value, 10) || 0), 0);
+      if (sum > 0) target.weeklySteps = sum;
+    }
+    if (json.summary && typeof json.summary.totalMinutesAsleep === 'number') {
+      target.sleepMin = json.summary.totalMinutesAsleep;
+    }
+    if (Array.isArray(json['activities-heart']) && json['activities-heart'][0] && json['activities-heart'][0].value) {
+      const v = json['activities-heart'][0].value;
+      if (typeof v.restingHeartRate === 'number') target.rhr = v.restingHeartRate;
+    }
+  }
 
   function applyHealthPayloadToStorage(payload) {
     if (!payload || typeof payload !== 'object') return false;
@@ -2342,30 +2405,35 @@
       }
 
       const headers = { Authorization: 'Bearer ' + googleAccessToken };
-      const results = await Promise.allSettled([
-        fetch(GOOGLE_HEALTH_ENDPOINTS.activity, { headers }),
-        fetch(GOOGLE_HEALTH_ENDPOINTS.sleep, { headers }),
-        fetch(GOOGLE_HEALTH_ENDPOINTS.heartRate, { headers })
-      ]);
+      const urls = [
+        ...GOOGLE_HEALTH_ENDPOINTS.candidates,
+        GOOGLE_HEALTH_ENDPOINTS.fitbitFallback.stepsToday,
+        GOOGLE_HEALTH_ENDPOINTS.fitbitFallback.sleepToday,
+        GOOGLE_HEALTH_ENDPOINTS.fitbitFallback.hrToday
+      ];
+      const results = await Promise.allSettled(urls.map(u => fetch(u, { headers })));
 
       const parsed = {};
+      const diagEntries = [];
       let anyOk = false;
 
-      for (const r of results) {
-        if (r.status === 'fulfilled' && r.value.ok) {
-          anyOk = true;
-          const json = await r.value.json().catch(() => null);
-          if (json) {
-            if (typeof json.weeklySteps === 'number') parsed.weeklySteps = json.weeklySteps;
-            if (typeof json.steps === 'number') parsed.weeklySteps = json.steps;
-            if (typeof json.calories === 'number') parsed.burnedKcal = json.calories;
-            if (typeof json.sleepMinutes === 'number') parsed.sleepMin = json.sleepMinutes;
-            if (typeof json.restingHeartRate === 'number') parsed.rhr = json.restingHeartRate;
-            if (typeof json.heartRate === 'number') parsed.hr = json.heartRate;
-            if (typeof json.hrv === 'number') parsed.hrv = json.hrv;
+      for (let i = 0; i < results.length; i++) {
+        const r = results[i];
+        const url = urls[i];
+        if (r.status === 'fulfilled') {
+          diagEntries.push({ url, status: r.value.status });
+          if (r.value.ok) {
+            anyOk = true;
+            const json = await r.value.json().catch(() => null);
+            extractMetricsFromJson(json, parsed);
           }
+        } else {
+          diagEntries.push({ url, status: 'network_error' });
         }
       }
+
+      window.ironpulseHealthDiag = { lastAttempt: new Date().toISOString(), endpoints: diagEntries };
+      localStorage.setItem('ironpulse_health_diag', JSON.stringify(window.ironpulseHealthDiag));
 
       if (anyOk && applyHealthPayloadToStorage(parsed)) {
         if (typeof renderAll === 'function') renderAll();
@@ -2373,7 +2441,7 @@
       } else {
         localStorage.setItem('ironpulse_health_last_token_check', String(Date.now()));
         if (typeof renderAll === 'function') renderAll();
-        notify('Token OK, ma endpoint Health non ancora attivo: dati locali mantenuti', false);
+        notify('Token OK, ma nessun endpoint Health ha restituito dati (404/CORS): tocca Diagnostica', false);
       }
     } catch (e) {
       console.warn('Sync Google Health:', e);
