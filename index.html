@@ -2238,7 +2238,15 @@
 </script>
 <script>
   const GOOGLE_CLIENT_ID = "332085090650-27oemk1ko8ku0bjrurlo2qp6snit1v17.apps.googleusercontent.com";
-  const HEALTH_SCOPES = "openid email profile https://www.googleapis.com/auth/health.activity.read https://www.googleapis.com/auth/health.sleep.read https://www.googleapis.com/auth/health.heart_rate.read";
+  const HEALTH_SCOPES = [
+    "openid",
+    "email",
+    "profile",
+    "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
+    "https://www.googleapis.com/auth/googlehealth.sleep.readonly",
+    "https://www.googleapis.com/auth/googlehealth.profile.readonly",
+    "https://www.googleapis.com/auth/googlehealth.settings.readonly"
+  ].join(" ");
 
   let tokenClient = null;
   let googleAccessToken = localStorage.getItem('ironpulse_google_token') || null;
